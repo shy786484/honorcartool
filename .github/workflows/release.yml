@@ -23,13 +23,22 @@ jobs:
           distribution: temurin
           java-version: '21'
 
-      # 项目 compileSdk = 37，runner 自带的 SDK 里没有，需要显式安装
-      - name: Install Android SDK platform 37
+      # 项目 compileSdk = 37（Android 17）。runner 镜像不一定带该平台，
+      # 装不上就自动回退到已装的最高平台（通过 -PcompileSdk=N 覆盖）。
+      - name: Resolve Android SDK platform
+        id: sdk
         run: |
-          yes | sdkmanager --licenses > /dev/null 2>&1 || true
-          sdkmanager "platforms;android-37" "build-tools;37.0.0" "platform-tools"
-          echo "installed:"
-          ls "$ANDROID_HOME/platforms
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          [ -x "$SDKMANAGER" ] || SDKMANAGER="$(find "$ANDROID_HOME" -name sdkmanager -type f 2>/dev/null | head -1)"
+          echo "sdkmanager: $SDKMANAGER"
+          if [ -n "$SDKMANAGER" ]; then
+            yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
+            "$SDKMANAGER" "platforms;android-37" > /dev/null 2>&1 || echo "android-37 装不上，将回退"
+            "$SDKMANAGER" "platform-tools" > /dev/null 2>&1 || true
+          fi
+          MAX=$(ls "$ANDROID_HOME/platforms" 2>/dev/null | grep -oE '[0-9]+' | sort -n | tail -1)
+          echo "可用最高平台: $MAX"
+          echo "compileSdk=$MAX" >> "$GITHUB_OUTPUT"
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v3
@@ -72,7 +81,7 @@ jobs:
           echo "signing.properties written"
 
       - name: Build release APK
-        run: ./gradlew --no-daemon --console=plain :app:assembleRelease
+        run: ./gradlew --no-daemon --console=plain -PcompileSdk=${{ steps.sdk.outputs.compileSdk }} :app:assembleRelease
 
       - name: Rename APK
         run: |
