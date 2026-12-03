@@ -23,12 +23,13 @@ jobs:
           distribution: temurin
           java-version: '21'
 
-      # ubuntu-latest 自带 Android SDK（ANDROID_HOME 已设置），无需额外 action
-      - name: Verify Android SDK
+      # 项目 compileSdk = 37，runner 自带的 SDK 里没有，需要显式安装
+      - name: Install Android SDK platform 37
         run: |
-          echo "ANDROID_HOME=$ANDROID_HOME"
-          ls "$ANDROID_HOME" 2>/dev/null | head -5 || echo "(empty)"
-          sdkmanager --version || true
+          yes | sdkmanager --licenses > /dev/null 2>&1 || true
+          sdkmanager "platforms;android-37" "build-tools;37.0.0" "platform-tools"
+          echo "installed:"
+          ls "$ANDROID_HOME/platforms
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v3
