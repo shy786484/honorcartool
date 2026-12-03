@@ -11,7 +11,7 @@ android {
     compileSdk = 37
 
     defaultConfig {
-        applicationId = "com.honorcar.tool"
+        applicationId = "io.github.shy786484.honorcartool"
         minSdk = 26
         targetSdk = 34
 

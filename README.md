@@ -84,6 +84,11 @@ KeyPassword=***
 
 ---
 
+## 仓库
+
+- 源码：https://github.com/shy786484/honorcar-tool
+- 下载：https://github.com/shy786484/honorcar-tool/releases
+
 ## 免责声明
 
 本项目通过 root 修改系统应用数据，**使用风险自负**。
@@ -100,4 +105,4 @@ KeyPassword=***
 
 ## 开发者
 
-shy
+[shy786484](https://github.com/shy786484)
