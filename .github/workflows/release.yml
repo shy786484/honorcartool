@@ -81,7 +81,22 @@ jobs:
           echo "signing.properties written"
 
       - name: Build release APK
-        run: ./gradlew --no-daemon --console=plain -PcompileSdk=${{ steps.sdk.outputs.compileSdk }} :app:assembleRelease
+        run: |
+          set -o pipefail
+          ./gradlew --no-daemon --console=plain \
+            -PcompileSdk=${{ steps.sdk.outputs.compileSdk }} \
+            :app:assembleRelease 2>&1 | tee build.log
+
+      # 失败时把日志写进 Step Summary，便于在网页直接看原因
+      - name: Show build log
+        if: always()
+        run: |
+          {
+            echo '### 构建日志（末尾 80 行）'
+            echo '```'
+            tail -80 build.log 2>/dev/null || echo '(no log)'
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Rename APK
         run: |
