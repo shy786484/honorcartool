@@ -9,7 +9,7 @@ plugins {
 android {
     namespace = "top.carlinkkit"
     // CI 里若装不到 android-37，可用 -PcompileSdk=N 回退到已装平台
-    compileSdk = providers.gradleProperty('compileSdk').orNull?.toIntOrNull() ?: 37
+    compileSdk = (providers.gradleProperty("compileSdk").orNull)?.toIntOrNull() ?: 37
 
     defaultConfig {
         applicationId = "io.github.shy786484.honorcartool"
