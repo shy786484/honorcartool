@@ -23,8 +23,12 @@ jobs:
           distribution: temurin
           java-version: '21'
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
+      # ubuntu-latest 自带 Android SDK（ANDROID_HOME 已设置），无需额外 action
+      - name: Verify Android SDK
+        run: |
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          ls "$ANDROID_HOME" 2>/dev/null | head -5 || echo "(empty)"
+          sdkmanager --version || true
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v3
