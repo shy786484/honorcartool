@@ -140,21 +140,11 @@ jobs:
 
             修改宿主数据后请强制停止荣耀车联并重新打开。
 
-      # 失败时把构建日志推到 ci-logs 分支，便于排查（网页日志需登录）
-      - name: Publish logs on failure
+      # 失败时上传日志 artifact（网页日志需登录，artifact 可用 API 下载）
+      - name: Upload build log on failure
         if: failure()
-        continue-on-error: true
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          mkdir -p ci-logs
-          {
-            echo "run_id: ${{ github.run_id }}"
-            echo "ref: ${{ github.ref_name }}"
-            echo "compileSdk: ${{ steps.sdk.outputs.compileSdk }}"
-            echo "--- build.log ---"
-            cat build.log 2>/dev/null || echo "(no build.log)"
-          } > ci-logs/last-failure.txt
-          git add -f ci-logs/last-failure.txt
-          git commit -m "ci: failure log ${{ github.run_id }}" || true
-          git push origin HEAD:ci-logs --force || true
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: build.log
+          if-no-files-found: warn
