@@ -80,6 +80,18 @@ jobs:
           EOF
           echo "signing.properties written"
 
+      - name: Debug environment
+        if: always()
+        run: |
+          {
+            echo '### 环境信息'
+            echo '```'
+            echo "ANDROID_HOME=$ANDROID_HOME"
+            ls "$ANDROID_HOME/platforms" 2>/dev/null || echo '(no platforms)'
+            java -version 2>&1 || true
+            ./gradlew --version 2>&1 | head -12 || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
       - name: Build release APK
         run: |
           set -o pipefail
