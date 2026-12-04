@@ -85,6 +85,24 @@ object MediaPrefs {
         return if (r.ok) r.out.trim() else ""
     }
 
+    /**
+     * 同步通用配置文件 /data/local/tmp/carlinkkit.conf。
+     *
+     * hook 侧（ConfigBridge.get）按 mtime 缓存读取，为后续功能预留扩展点：
+     * 加新开关时往这里加一行，不用改 hook 的文件读取逻辑。
+     */
+    fun writeConfig(context: Context, kv: Map<String, String>): Boolean {
+        val text = kv.entries.joinToString("\n") { it.key + "=" + it.value }
+        val tmp = java.io.File(context.filesDir, "carlinkkit.conf")
+        runCatching { tmp.writeText(text) }
+        if (!tmp.exists()) return false
+        val r = RootShell.root(
+            "cp " + tmp.absolutePath + " /data/local/tmp/carlinkkit.conf" +
+                " && chmod 644 /data/local/tmp/carlinkkit.conf"
+        )
+        return r.ok
+    }
+
     // ── RemotePreferences 通道 ────────────────────────────────────
 
     /** 服务绑定后补写。不信任 pending：重装 APK 会让 LSPosed 清远端配置。 */
