@@ -965,6 +965,24 @@ private fun SettingsPage(
             }
         }
         item {
+            FeatureToggleCard(
+                context = context,
+                localKey = FeatureCatalog.KEY_HIDE_APP_FOLDER,
+                title = "隐藏「更多应用管理」",
+                subtitle = "投屏后车机桌面不再显示该入口",
+                extra = "通过 hook 拦截 g8.e.i() 移除硬编码的 app_folder 项",
+            )
+        }
+        item {
+            FeatureToggleCard(
+                context = context,
+                localKey = FeatureCatalog.KEY_FIX_APP_ICON,
+                title = "修复更多应用图标",
+                subtitle = "为「更多应用管理」里图标空白的应用补上图标",
+                extra = "用户自加的应用在云控里没有 defaultAppIcon，车机拉不到图",
+            )
+        }
+        item {
             SettingCard {
                 Text("默认音乐播放器", fontSize = 15.sp, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Medium)
                 Text("当前：" + musicPkg.ifBlank { "跟随系统" }, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1026,6 +1044,8 @@ private fun SettingsPage(
                 AboutBullet("去除图标「体验版」标识")
                 AboutBullet("锁定默认音乐播放器，防止被车联改回")
                 AboutBullet("批量开启 / 关闭应用分屏（智慧分屏）")
+                AboutBullet("隐藏车机桌面的「更多应用管理」入口")
+                AboutBullet("修复「更多应用管理」里图标空白的应用")
 
                 Spacer(Modifier.height(10.dp))
                 Text(
@@ -1126,6 +1146,79 @@ private fun PickerLine(
         if (selected) {
             Icon(Icons.Rounded.CheckCircle, null, tint = Color(0xFF2E7D32),
                 modifier = Modifier.size(20.dp))
+        }
+    }
+}
+
+/**
+ * 通用开关卡片。
+ *
+ * 切换后立即：
+ * 1. 存本地 prefs（[FeatureStore]）
+ * 2. 下发到 /data/local/tmp/carlinkkit.conf（[ConfigSync]）
+ *
+ * hook 侧按文件 mtime 缓存，改完立即生效，不需要重启宿主。
+ */
+@Composable
+private fun FeatureToggleCard(
+    context: android.content.Context,
+    localKey: String,
+    title: String,
+    subtitle: String,
+    extra: String? = null,
+) {
+    var on by remember { mutableStateOf(FeatureStore.isEnabled(localKey)) }
+    var syncing by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+
+    SettingCard {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(title, fontSize = 15.sp, color = MaterialTheme.colorScheme.onSurface,
+                    fontWeight = FontWeight.Medium)
+                Text(subtitle, fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        if (on) "已启用" else "已关闭",
+                        fontSize = 11.sp,
+                        color = if (on) Color(0xFF2E7D32) else Color(0xFF9E9E9E),
+                        fontWeight = FontWeight.Medium,
+                    )
+                    if (syncing) {
+                        Spacer(Modifier.width(6.dp))
+                        Text("同步中…", fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+            Switch(
+                checked = on,
+                onCheckedChange = { next ->
+                    on = next
+                    FeatureStore.setEnabled(localKey, next)
+                    scope.launch {
+                        syncing = true
+                        val ok = withContext(Dispatchers.IO) {
+                            top.carlinkkit.carlink.ConfigSync.syncFlag(context, localKey)
+                        }
+                        syncing = false
+                        if (!ok) {
+                            toast(context, "下发失败：root 未授权？")
+                        } else {
+                            toast(context, if (next) "已开启，重启荣耀车联生效" else "已关闭，重启荣耀车联生效")
+                        }
+                    }
+                },
+                colors = SwitchDefaults.colors(
+                    checkedTrackColor = Color(0xFF2E7D32),
+                    uncheckedTrackColor = Color(0xFFBDBDBD),
+                ),
+            )
+        }
+        if (!extra.isNullOrBlank()) {
+            Spacer(Modifier.height(4.dp))
+            Text(extra, fontSize = 11.sp, color = MaterialTheme.colorScheme.outline)
         }
     }
 }

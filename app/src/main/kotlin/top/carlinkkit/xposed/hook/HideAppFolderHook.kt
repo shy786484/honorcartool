@@ -65,7 +65,7 @@ class HideAppFolderHook : HostHook {
         ctx.module.hook(method).intercept { chain ->
             runCatching {
                 // 开关关闭时原样返回，零开销
-                if (ConfigBridge.isEnabled(KEY_ENABLED)) {
+                if (ConfigBridge.isEnabled(KEY_ENABLED, false)) {
                     val result = chain.proceed()
                     val filtered = removeFolder(result)
                     if (filtered != null) {

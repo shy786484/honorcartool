@@ -85,6 +85,12 @@ object MediaPrefs {
         return if (r.ok) r.out.trim() else ""
     }
 
+    /** 读通用配置文件（root）。 */
+    fun readConfigFile(): String {
+        val r = RootShell.root("cat /data/local/tmp/carlinkkit.conf")
+        return if (r.ok) r.out else ""
+    }
+
     /**
      * 同步通用配置文件 /data/local/tmp/carlinkkit.conf。
      *

@@ -21,6 +21,9 @@ class CarlinkKitApp : Application(), XposedServiceHelper.OnServiceListener {
         FeatureStore.init(this)
         ThemeStore.init(this)
         runCatching { MediaGuardService.start(this) }
+        // 冷启动同步一次：把 UI 开关写进 hook 能读的配置文件，
+        // 避免用户上次改过开关、但文件被清理后 hook 读到旧值
+        runCatching { top.carlinkkit.carlink.ConfigSync.sync(this) }
         runCatching { XposedServiceHelper.registerListener(this) }
     }
 

@@ -57,6 +57,11 @@ class AppIconHook : HostHook {
 
     override val name = "AppIconHook"
 
+    private companion object {
+        /** 与 FeatureCatalog.KEY_FIX_APP_ICON 对应的 host 键名。 */
+        const val KEY_ENABLED = "fix_app_icon"
+    }
+
     override fun install(ctx: HookContext): Boolean {
         val adapterCls = ctx.findClass(
             "com.hihonor.auto.carlifeplus.carui.moreapps.AddMoreAppsAdapter"
@@ -90,6 +95,8 @@ class AppIconHook : HostHook {
 
         ctx.module.hook(bind).intercept { chain ->
             val result = chain.proceed()
+            // 开关关闭时不做任何事后处理
+            if (!ConfigBridge.isEnabled(KEY_ENABLED, true)) return@intercept result
             runCatching {
                 val ctxArg = getAdapterContext(chain.thisObject) ?: return@runCatching
                 val list = dataField.get(chain.thisObject) as? List<*> ?: return@runCatching
