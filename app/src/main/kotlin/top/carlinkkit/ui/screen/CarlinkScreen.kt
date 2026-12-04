@@ -1076,6 +1076,8 @@ private fun SettingsPage(
                 AboutBullet("批量开启 / 关闭应用分屏（智慧分屏）")
                 AboutBullet("隐藏车机桌面的「更多应用管理」入口")
                 AboutBullet("修复「更多应用管理」里图标空白的应用")
+                AboutBullet("投屏中改设置不断连（原子写回宿主文件）")
+                AboutBullet("拖动排序带迟滞，松手即精确生效")
 
                 Spacer(Modifier.height(10.dp))
                 Text(
