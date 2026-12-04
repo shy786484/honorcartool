@@ -43,6 +43,7 @@ class HideAppFolderHook : HostHook {
     override fun install(ctx: HookContext): Boolean {
         var installed = false
 
+
         // ── CarLife 链路：x1.d0.D() -> List<AppItem> ──────────────
         val carlifeCls = ctx.findClass("x1.d0")
         if (carlifeCls != null) {
