@@ -77,6 +77,16 @@ object ConfigBridge {
         return kvCache[key] ?: kvCache[KEY_WANTED_MEDIA]
     }
 
+    /**
+     * 布尔开关。
+     *
+     * 约定：值为 "1" / "true" / "on" 视为开启；文件里没有该键时用 [default]。
+     */
+    fun isEnabled(key: String, default: Boolean = false): Boolean {
+        val v = get(key) ?: return default
+        return v == "1" || v.equals("true", ignoreCase = true) || v.equals("on", ignoreCase = true)
+    }
+
     /** su 兜底：直接读文件失败时（SELinux 或权限变更）才走这里。 */
     private fun readViaSu(path: String): String = runCatching {
         val p = Runtime.getRuntime().exec(arrayOf("su", "-c", "cat $path"))

@@ -3,6 +3,8 @@ package top.carlinkkit.xposed
 import android.util.Log
 import io.github.libxposed.api.XposedModule
 import io.github.libxposed.api.XposedModuleInterface
+import top.carlinkkit.xposed.hook.AppIconHook
+import top.carlinkkit.xposed.hook.HideAppFolderHook
 import top.carlinkkit.xposed.hook.MediaSupportHook
 import top.carlinkkit.xposed.hook.PrefWriteHook
 
@@ -102,6 +104,8 @@ class HookEntry : XposedModule() {
         val HOOKS: List<HostHook> = listOf(
             MediaSupportHook(),
             PrefWriteHook(),
+            HideAppFolderHook(),
+            AppIconHook(),
         )
     }
 }
