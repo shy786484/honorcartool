@@ -293,11 +293,38 @@ object HostBridge {
         }.getOrDefault(false)
     }
 
-    /** 重排 order_numer（0..n-1），其余字段原样保留。 */
+    /**
+     * 重排 order_numer（0..n-1），其余字段原样保留。
+     *
+     * 投屏中走 hotReload：不停宿主，避免断开投屏。
+     */
     private fun commitDb(context: Context, rows: List<RootDb.Item>): Boolean {
         val ordered = rows.mapIndexed { idx, it -> it.copy(order = idx) }
-        return runCatching { RootDb.commit(context, ordered) }.getOrDefault(false)
+        return runCatching { RootDb.commit(context, ordered, hotReload = isCastConnected()) }
+            .getOrDefault(false)
     }
+
+    /**
+     * 是否正在投屏。
+     *
+     * 读宿主的 auto_device.xml（连接状态由车联自己维护）：
+     *   last_time_connect_info_prefs = {"p2p_state":true,"wifi_connect":true,...}
+     *
+     * p2p_state / wifi_connect 为 true 表示已连上车机。
+     */
+    fun isCastConnected(): Boolean = runCatching {
+        val r = top.carlinkkit.root.RootShell.root(
+            "cat /data/data/com.hihonor.auto/shared_prefs/auto_device.xml 2>/dev/null",
+        )
+        if (!r.ok) return false
+        val text = r.out
+        // 提取 last_time_connect_info_prefs 那一行，看 p2p_state / wifi_connect
+        val line = text.lines().firstOrNull { it.contains("last_time_connect_info_prefs") }
+            ?: return false
+        val p2p = line.contains("p2p_state&quot;:true") || line.contains("\"p2p_state\":true")
+        val wifi = line.contains("wifi_connect&quot;:true") || line.contains("\"wifi_connect\":true")
+        p2p || wifi
+    }.getOrDefault(false)
 
     private fun appLabel(context: Context, pkg: String): String = runCatching {
         val pm = context.packageManager

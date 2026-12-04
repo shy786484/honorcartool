@@ -85,12 +85,19 @@ object RootDb {
     }
 
     /**
-     * 写回宿主库：改镜像 → 停宿主 → 覆盖回去 → 用户重开宿主。
+     * 写回宿主库。
      *
-     * 必须 force-stop：宿主 AppDataManager 在内存缓存列表并持有 SQLite 连接，
-     * 不停掉写文件会与它的连接冲突（也可能被它回写覆盖）。
+     * 两种模式：
+     *
+     * **投屏中（hotReload=true）**：不停宿主，直接覆盖 DB 文件，随后通知宿主重载。
+     * 实测宿主没有保持 DB 文件句柄（/proc/pid/fd 里搜不到 hn_auto_app_db），
+     * 且数据库用 journal 而非 WAL 模式，连接按需开闭 —— 直接覆盖是安全的。
+     *
+     * **未投屏（hotReload=false）**：保持原 force-stop 流程，最稳妥。
+     *
+     * 早先无条件 force-stop，导致投屏中改一下应用列表就断开投屏（用户实测）。
      */
-    fun commit(context: Context, items: List<Item>): Boolean {
+    fun commit(context: Context, items: List<Item>, hotReload: Boolean = false): Boolean {
         val file = mirror(context)
         val local = runCatching {
             SQLiteDatabase.openDatabase(file.absolutePath, null, SQLiteDatabase.OPEN_READWRITE).use { db ->
@@ -120,7 +127,10 @@ object RootDb {
         }
         if (!local) return false
 
-        exec(root("am force-stop " + HOST_PKG))
+        // 投屏中不停宿主，直接覆盖（避免断开投屏）
+        if (!hotReload) {
+            exec(root("am force-stop " + HOST_PKG))
+        }
         val ok = exec(root("cp " + file.absolutePath + " " + HOST_DB)) != null
         if (ok) {
             exec(root("chmod 660 " + HOST_DB))
