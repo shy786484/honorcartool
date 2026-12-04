@@ -127,16 +127,62 @@ object RootDb {
         }
         if (!local) return false
 
-        // 投屏中不停宿主，直接覆盖（避免断开投屏）
-        if (!hotReload) {
-            exec(root("am force-stop " + HOST_PKG))
+        if (hotReload) {
+            // 投屏中：不停宿主。
+            //
+            // 关键：不用 cp —— cp 是"清空目标 + 逐块写入"，
+            // 宿主在写入过程中读到文件就是半截的，可能直接断开投屏（用户实测）。
+            //
+            // 改用 mv（同分区 rename，原子操作）：
+            // 宿主要么看到旧文件、要么看到新文件，不存在中间态。
+            val tmp = HOST_DB + ".new"
+            exec(root("cp " + file.absolutePath + " " + tmp))
+            exec(root("chmod 660 " + tmp))
+            // 属主不硬编码（重装后 uid 会变）：先读原文件的 uid:gid 再套用。
+            // 注意 toybox 的 chown 不支持 --reference，必须用 stat 取数值。
+            val owner = exec(root("stat -c %u:%g " + HOST_DB))
+            if (!owner.isNullOrBlank()) {
+                exec(root("chown " + owner.trim() + " " + tmp))
+            }
+            val ok = exec(root("mv -f " + tmp + " " + HOST_DB)) != null
+            if (ok) {
+                // **关键**：文件换掉后，宿主内存里还是旧列表。
+                // 不通知它重载的话，它某次操作发现内存与文件不一致就会断投屏。
+                triggerHostReload()
+            }
+            android.util.Log.i(TAG, "commit hot ok=" + ok + " items=" + items.size)
+            return ok
         }
+
+        // 未投屏：停宿主后整文件覆盖，最稳妥
+        exec(root("am force-stop " + HOST_PKG))
         val ok = exec(root("cp " + file.absolutePath + " " + HOST_DB)) != null
         if (ok) {
             exec(root("chmod 660 " + HOST_DB))
             android.util.Log.i(TAG, "commit ok items=" + items.size)
         }
         return ok
+    }
+
+    /**
+     * 通知宿主重新加载应用列表。
+     *
+     * 写一个时间戳到 /data/local/tmp/carlinkkit_reload，
+     * 宿主进程里的 HostReloadHook 轮询到变化后会调 p0.z1(context) 全量刷新。
+     *
+     * 为什么必须做：DB 文件换了，但宿主内存里还是旧列表；
+     * 它某次操作发现两者对不上，就会走异常分支断开投屏。
+     */
+    private fun triggerHostReload() {
+        val stamp = System.currentTimeMillis().toString()
+        val tmp = "/data/local/tmp/carlinkkit_reload"
+        runCatching {
+            val local = java.io.File.createTempFile("reload", ".txt")
+            local.writeText(stamp)
+            exec(root("cp " + local.absolutePath + " " + tmp))
+            exec(root("chmod 644 " + tmp))
+            local.delete()
+        }
     }
 
     /**

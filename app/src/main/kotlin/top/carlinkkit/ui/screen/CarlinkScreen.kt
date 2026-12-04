@@ -110,6 +110,13 @@ fun CarlinkScreen() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var page by remember { mutableStateOf(0) }
+
+    // 离开应用管理页时立即冲刷延迟写入，避免用户以为没保存
+    LaunchedEffect(page) {
+        if (page != 0) {
+            withContext(Dispatchers.IO) { HostBridge.flushPendingWrite() }
+        }
+    }
     var items by remember { mutableStateOf<List<HostBridge.Item>>(emptyList()) }
     var musicPkg by remember { mutableStateOf("") }
     // 三态：null = 尚未检测完；true = 有 root；false = 无 root
@@ -167,8 +174,10 @@ fun CarlinkScreen() {
                     items = items,
                     onReload = { reload() },
                     onMove = { pkg, to ->
+                        // move() 内部是同步写入（commitNow），写完 reload 才能读到新顺序
                         scope.launch {
-                            withContext(Dispatchers.IO) { HostBridge.move(context, pkg, to) }
+                            val ok = withContext(Dispatchers.IO) { HostBridge.move(context, pkg, to) }
+                            if (!ok) toast(context, "排序保存失败")
                             reload()
                         }
                     },

@@ -87,6 +87,22 @@ object ConfigBridge {
         return v == "1" || v.equals("true", ignoreCase = true) || v.equals("on", ignoreCase = true)
     }
 
+    /**
+     * 读任意共享文件（供触发信号用）。
+     *
+     * 每次都读盘、不缓存 —— 触发文件需要实时感知变化。
+     */
+    fun readFile(path: String): String? = runCatching {
+        val f = File(path)
+        if (!f.isFile) null else f.readText().trim()
+    }.getOrNull()
+
+    /** 写共享文件（hook 侧回写 ack）。 */
+    fun writeFile(path: String, content: String): Boolean = runCatching {
+        File(path).writeText(content)
+        true
+    }.getOrDefault(false)
+
     /** su 兜底：直接读文件失败时（SELinux 或权限变更）才走这里。 */
     private fun readViaSu(path: String): String = runCatching {
         val p = Runtime.getRuntime().exec(arrayOf("su", "-c", "cat $path"))

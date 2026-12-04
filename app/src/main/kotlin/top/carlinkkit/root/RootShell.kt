@@ -38,13 +38,62 @@ object RootShell {
         return if (r.ok && dst.length() > 0L) dst else null
     }
 
-    /** 写回宿主：先停宿主（否则它用内存缓存覆盖回去）→ 覆盖 → 修权限。 */
+    /**
+     * 写回宿主文件。
+     *
+     * ### 投屏中不能停宿主
+     *
+     * 早先无条件 am force-stop，导致改任何设置都断投屏（用户实测：
+     * 改默认播放器、去体验版、设应用类型全都断）。
+     *
+     * ### 不用 cp，用 mv
+     *
+     * cp 是“清空目标 + 逐块写入”，宿主中途读到就是半截文件。
+     * 改用“写临时文件 + rename”，原子替换。
+     */
     fun push(context: Context, src: String, dst: String, pkg: String, chmod: String? = "660"): Boolean {
+        if (isCastConnected()) {
+            return atomicReplace(src, dst, chmod)
+        }
         if (pkg.isNotBlank()) root("am force-stop " + pkg)
         val r = root("cp " + src + " " + dst)
         if (r.ok && chmod != null) root("chmod " + chmod + " " + dst)
         return r.ok
     }
+
+    /**
+     * 原子替换：写到同目录临时文件 → rename。
+     *
+     * rename 在同分区是原子的，宿主不会读到半截文件。
+     */
+    private fun atomicReplace(src: String, dst: String, chmod: String?): Boolean {
+        val tmp = dst + ".carlinkkit.new"
+        if (!root("cp " + src + " " + tmp).ok) return false
+        if (chmod != null) root("chmod " + chmod + " " + tmp)
+        val owner = root("stat -c %u:%g " + dst)
+        if (owner.ok && owner.out.isNotBlank()) {
+            root("chown " + owner.out.trim() + " " + tmp)
+        }
+        val ok = root("mv -f " + tmp + " " + dst).ok
+        if (!ok) root("rm -f " + tmp)
+        return ok
+    }
+
+    /**
+     * 是否正在投屏。
+     *
+     * 读宿主自己的 auto_device.xml 里的连接状态：
+     * last_time_connect_info_prefs = {"p2p_state":true,"wifi_connect":true}
+     */
+    fun isCastConnected(): Boolean = runCatching {
+        val r = root("cat /data/data/com.hihonor.auto/shared_prefs/auto_device.xml 2>/dev/null")
+        if (!r.ok) return false
+        val line = r.out.lines().firstOrNull {
+            it.contains("last_time_connect_info_prefs")
+        } ?: return false
+        line.contains("p2p_state&quot;:true") ||
+            line.contains("wifi_connect&quot;:true")
+    }.getOrDefault(false)
 
     private fun exec(cmd: Array<String>): Result = runCatching {
         val p = Runtime.getRuntime().exec(cmd)

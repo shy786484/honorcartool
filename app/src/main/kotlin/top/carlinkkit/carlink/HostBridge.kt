@@ -175,7 +175,7 @@ object HostBridge {
         val rows = allRows(context).toMutableList()
         val dbOk = if (rows.any { it.pkg == pkg }) true else {
             rows.add(RootDb.Item(pkg, name, activity, rows.size, false))
-            runCatching { RootDb.commit(context, rows) }.getOrDefault(false)
+            runCatching { RootDb.commit(context, rows, hotReload = isCastConnected()) }.getOrDefault(false)
         }
         if (castOk) runCatching {
             top.carlinkkit.root.CloudConfig.setTypes(context, listOf(pkg), type)
@@ -190,7 +190,7 @@ object HostBridge {
         val castOk = runCatching {
             top.carlinkkit.root.CloudConfig.setCastEnabled(context, pkg, false, "", "")
         }.getOrDefault(false)
-        val dbOk = commitDb(context, allRows(context).filterNot { it.pkg == pkg })
+        val dbOk = commitNow(context, allRows(context).filterNot { it.pkg == pkg })
         return castOk || dbOk
     }
 
@@ -223,7 +223,8 @@ object HostBridge {
         slots.forEachIndexed { i, slot ->
             byPkg[order[i]]?.let { rows[slot] = it }
         }
-        return commitDb(context, rows)
+        // 拖动必须立即落盘：延迟写入会让随后的 reload 读到旧顺序
+        return commitNow(context, rows)
     }
 
     /** 改单个应用类型（写云控表的 applicationType）。 */
@@ -238,7 +239,7 @@ object HostBridge {
     fun removeAll(context: Context, pkgs: Collection<String>): Boolean {
         pkgs.forEach { runCatching { block(context, it) } }
         val drop = pkgs.toHashSet()
-        return commitDb(context, allRows(context).filterNot { it.pkg in drop })
+        return commitNow(context, allRows(context).filterNot { it.pkg in drop })
     }
 
     /** 一键去除所有体验版角标（写云控表 isNotBetaApp=true）。 */
@@ -296,34 +297,91 @@ object HostBridge {
     /**
      * 重排 order_numer（0..n-1），其余字段原样保留。
      *
-     * 投屏中走 hotReload：不停宿主，避免断开投屏。
+     * ## 为什么需要延迟写入
+     *
+     * 投屏中如果车机正停在「应用列表」页，覆盖 DB 会让车机那边读到不一致的数据，
+     * 导致投屏断开（用户实测）。而车机停在别的页面时写没问题。
+     *
+     * 拿不到车机当前页面的可靠信号，所以改用**延迟 + 去抖**：
+     * 把写操作攒 [WRITE_DEBOUNCE_MS]，期间用户若连续操作只写一次；
+     * 用户切走后车机列表刷新时机也一并错开。
+     *
+     * 未投屏时不延迟，立即写入（用户体验优先）。
      */
     private fun commitDb(context: Context, rows: List<RootDb.Item>): Boolean {
         val ordered = rows.mapIndexed { idx, it -> it.copy(order = idx) }
-        return runCatching { RootDb.commit(context, ordered, hotReload = isCastConnected()) }
-            .getOrDefault(false)
+        val connected = isCastConnected()
+
+        // 未投屏：立即写
+        if (!connected) {
+            return runCatching { RootDb.commit(context, ordered, hotReload = false) }
+                .getOrDefault(false)
+        }
+
+        // 投屏中：延迟合并写入
+        scheduleDeferredWrite(context, ordered)
+        return true
+    }
+
+    /** 待写入的数据（去抖后的最终值）。 */
+    @Volatile private var pendingRows: List<RootDb.Item>? = null
+
+    private val writeHandler = android.os.Handler(android.os.Looper.getMainLooper())
+
+    private val writeTask = Runnable {
+        val rows = pendingRows ?: return@Runnable
+        pendingRows = null
+        val ctx = top.carlinkkit.root.AppContextHolder.context ?: return@Runnable
+        runCatching {
+            // 写入前再判断一次：已经断开就安全停宿主，仍连着就用热更新
+            RootDb.commit(ctx, rows, hotReload = isCastConnected())
+        }
     }
 
     /**
-     * 是否正在投屏。
+     * 延迟写入：每次调用重置计时器，用户停止操作 [WRITE_DEBOUNCE_MS] 后才真正写。
      *
-     * 读宿主的 auto_device.xml（连接状态由车联自己维护）：
-     *   last_time_connect_info_prefs = {"p2p_state":true,"wifi_connect":true,...}
+     * 这样连续拖动排序 / 批量操作只产生一次写库，
+     * 大幅降低"车机正在读列表时被覆写"的概率。
+     */
+    private fun scheduleDeferredWrite(context: Context, rows: List<RootDb.Item>) {
+        pendingRows = rows
+        writeHandler.removeCallbacks(writeTask)
+        writeHandler.postDelayed(writeTask, WRITE_DEBOUNCE_MS)
+    }
+
+    /** 立即冲刷待写入数据（用户离开应用管理页 / 应用退到后台时调用）。 */
+    fun flushPendingWrite() {
+        writeHandler.removeCallbacks(writeTask)
+        writeTask.run()
+    }
+
+    /**
+     * 立刻写入并等待完成（不走去抖）。
      *
-     * p2p_state / wifi_connect 为 true 表示已连上车机。
+     * 拖动排序这类"用户松手即想要结果"的操作必须用它：
+     * 走后抖的话 UI 立刻 reload 会读到没写完的旧数据，
+     * 表现为"拖了但顺序没变"（用户实测反馈）。
+     *
+     * @return true 表示写成功
+     */
+    fun commitNow(context: Context, rows: List<RootDb.Item>): Boolean {
+        writeHandler.removeCallbacks(writeTask)
+        pendingRows = null
+        val ordered = rows.mapIndexed { idx, it -> it.copy(order = idx) }
+        return runCatching {
+            RootDb.commit(context, ordered, hotReload = isCastConnected())
+        }.getOrDefault(false)
+    }
+
+    /** 延迟写入的去抖窗口。 */
+    private const val WRITE_DEBOUNCE_MS = 2500L
+
+    /**
+     * 是否正在投屏 —— 统一委托给 RootShell，避免两套判断逻辑不一致。
      */
     fun isCastConnected(): Boolean = runCatching {
-        val r = top.carlinkkit.root.RootShell.root(
-            "cat /data/data/com.hihonor.auto/shared_prefs/auto_device.xml 2>/dev/null",
-        )
-        if (!r.ok) return false
-        val text = r.out
-        // 提取 last_time_connect_info_prefs 那一行，看 p2p_state / wifi_connect
-        val line = text.lines().firstOrNull { it.contains("last_time_connect_info_prefs") }
-            ?: return false
-        val p2p = line.contains("p2p_state&quot;:true") || line.contains("\"p2p_state\":true")
-        val wifi = line.contains("wifi_connect&quot;:true") || line.contains("\"wifi_connect\":true")
-        p2p || wifi
+        top.carlinkkit.root.RootShell.isCastConnected()
     }.getOrDefault(false)
 
     private fun appLabel(context: Context, pkg: String): String = runCatching {

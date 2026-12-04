@@ -5,6 +5,7 @@ import io.github.libxposed.api.XposedModule
 import io.github.libxposed.api.XposedModuleInterface
 import top.carlinkkit.xposed.hook.AppIconHook
 import top.carlinkkit.xposed.hook.HideAppFolderHook
+import top.carlinkkit.xposed.hook.HostReloadHook
 import top.carlinkkit.xposed.hook.MediaSupportHook
 import top.carlinkkit.xposed.hook.PrefWriteHook
 
@@ -106,6 +107,7 @@ class HookEntry : XposedModule() {
             PrefWriteHook(),
             HideAppFolderHook(),
             AppIconHook(),
+            HostReloadHook(),
         )
     }
 }
