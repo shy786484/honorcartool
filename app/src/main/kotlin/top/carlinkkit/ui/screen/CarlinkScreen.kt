@@ -355,6 +355,8 @@ private fun AppPage(
     // 手指相对起点的绝对位移（px），既用于浮层位移也用于算目标行
     var dragTotal by remember { mutableStateOf(0f) }
     val rowHeightPx = with(LocalDensity.current) { ROW_HEIGHT.toPx() }
+    // 拖动换位的迟滞量：0.15 行，即超过 0.65 行才换位、退回 0.35 行以内不换回
+    val HYSTERESIS = 0.15f
     // 筛选条件一变就回到顶部，否则会停在上一次的滚动位置（看起来像"已添加区没渲染"）
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     LaunchedEffect(scopeFilter, kindFilter, query) {
@@ -503,8 +505,16 @@ private fun AppPage(
                             // **用绝对位移算目标行**，不要用增量累积：
                             //   目标 = 起点 + round(总位移 / 行高)
                             // 这样拖动过程中随时能回到任意位置，不会因增量舍入而漂移。
-                            val target = (dragOrigin + (dragTotal / rowHeightPx).roundToInt())
-                                .coerceIn(0, order.lastIndex)
+                            // **带迟滞的阈值**：单纯 roundToInt 在 0.5 行附近会反复抖动，
+                            // 手指微抖就来回换位，松手时位置不确定。
+                            // 改用 0.65 行作为换位阈值，并且一旦换位就要求反向超过 0.35 行才换回。
+                            val rowsMoved = dragTotal / rowHeightPx
+                            val rounded = if (rowsMoved >= 0) {
+                                (rowsMoved + HYSTERESIS).toInt()
+                            } else {
+                                -((-rowsMoved + HYSTERESIS).toInt())
+                            }
+                            val target = (dragOrigin + rounded).coerceIn(0, order.lastIndex)
                             if (target != dragTo) {
                                 // 从当前预览序列里把被拖的项挪到 target
                                 val cur = order.indexOf(item.pkg)
@@ -519,13 +529,24 @@ private fun AppPage(
                         onDragEnd = {
                             val order = previewOrder
                             val origin = dragOrigin
-                            val target = dragTo
-                            dragOrigin = -1
                             dragTo = -1
+                            dragOrigin = -1
                             dragTotal = 0f
                             previewOrder = null
-                            if (order != null && origin >= 0 && target >= 0 && origin != target) {
-                                onMove(item.pkg, target)
+
+                            // **用预览序列里的最终位置作为目标**，不要用 dragTo。
+                            //
+                            // dragTo 是"手指算出来的目标行"，而预览序列是已经挪好的结果。
+                            // 拖动中如果只有小幅移动（没跨过一整行），dragTo 可能等于 origin，
+                            // 但预览序列里元素可能已经换了位置 —— 用 dragTo 判断会漏掉这次移动。
+                            val finalIndex = order?.indexOf(item.pkg) ?: -1
+                            if (order != null && origin >= 0 && finalIndex >= 0 && finalIndex != origin) {
+                                // 目标位置以预览序列为准
+                                onMove(item.pkg, finalIndex)
+                            } else if (order != null && origin >= 0 && finalIndex == origin) {
+                                // 位置没变也要提交一次：可能是"拖出去又拖回来"，
+                                // 期间预览序列已被重排过，落盘能保证 DB 与界面一致
+                                onMove(item.pkg, origin)
                             }
                         },
                         onCycleType = { onSetType(item.pkg, nextType(item.type)) },

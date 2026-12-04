@@ -224,7 +224,15 @@ object HostBridge {
             byPkg[order[i]]?.let { rows[slot] = it }
         }
         // 拖动必须立即落盘：延迟写入会让随后的 reload 读到旧顺序
-        return commitNow(context, rows)
+        val ok = commitNow(context, rows)
+        if (!ok) return false
+
+        // **落盘后回读校验**：commitNow 走镜像 + 复制，可能因权限/占用失败但返回 true。
+        // 这里读一次真实顺序，确认目标确实到位；不对就报告失败让 UI 回滚。
+        val after = runCatching { refresh(context).map { it.pkg } }.getOrDefault(emptyList())
+        val want = order.filter { it in after }
+        val actual = after.filter { it in want }
+        return actual == want
     }
 
     /** 改单个应用类型（写云控表的 applicationType）。 */
